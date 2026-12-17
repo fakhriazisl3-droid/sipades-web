@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SIPADES — Sistem Informasi Pelayanan Administrasi Desa</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- ================= LOGIN SCREEN (TERTUTUP UNTUK APARAT DESA) ================= -->
+  <section id="login-screen" class="login-screen">
+    <div class="login-card">
+      <div class="login-header">
+        <div class="brand-emblem" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 21h18" />
+            <path d="M5 21V7l7-4 7 4v14" />
+            <path d="M9 21v-6h6v6" />
+            <path d="M9 9h.01M15 9h.01M9 13h.01M15 13h.01" />
+          </svg>
+        </div>
+        <div>
+          <span class="badge-internal">Portal Internal Aparat Desa</span>
+          <h1>SIPADES</h1>
+          <p class="login-subtitle">Sistem Informasi Pelayanan Administrasi Desa Berbasis Web</p>
+        </div>
+      </div>
+
+      <form id="login-form" class="login-form">
+        <div class="form-group">
+          <label for="login-username">Username / NIPD</label>
+          <input type="text" id="login-username" placeholder="Masukkan username aparat desa" required autocomplete="username" />
+        </div>
+        <div class="form-group">
+          <label for="login-password">Kata Sandi</label>
+          <input type="password" id="login-password" placeholder="Masukkan kata sandi" required autocomplete="current-password" />
+        </div>
+        <div id="login-error" class="alert-error hidden" role="alert"></div>
+        <button type="submit" class="btn btn-primary btn-block">Masuk ke Sistem</button>
+      </form>
+
+      <div class="demo-accounts">
+        <p class="demo-title">Akses Cepat Demo (Alur 3 Peran):</p>
+        <div class="demo-grid">
+          <button type="button" class="demo-btn" data-user="operator" data-pass="operator123">
+            <strong>Operator / Staf</strong>
+            <span>Input &amp; Cek Berkas</span>
+          </button>
+          <button type="button" class="demo-btn" data-user="sekdes" data-pass="sekdes123">
+            <strong>Sekretaris Desa</strong>
+            <span>Verifikasi Berjenjang</span>
+          </button>
+          <button type="button" class="demo-btn" data-user="kades" data-pass="kades123">
+            <strong>Kepala Desa</strong>
+            <span>Persetujuan &amp; Terbit</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= MAIN APPLICATION SHELL ================= -->
+  <div id="app-shell" class="app-shell hidden">
+    <!-- Mobile Backdrop -->
+    <div id="sidebar-backdrop" class="sidebar-backdrop hidden"></div>
+
+    <!-- Sidebar Navigation -->
+    <aside id="sidebar" class="sidebar" aria-label="Navigasi Utama">
+      <div class="sidebar-brand">
+        <div class="brand-emblem small" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 21h18" />
+            <path d="M5 21V7l7-4 7 4v14" />
+            <path d="M9 21v-6h6v6" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <strong>SIPADES</strong>
+          <span id="sidebar-desa-name">Desa Sukamaju</span>
+        </div>
+        <button id="close-sidebar-btn" class="icon-btn mobile-only" aria-label="Tutup menu">✕</button>
+      </div>
+
+      <nav class="sidebar-nav">
+        <button class="nav-item active" data-view="dashboard">
+          <span class="nav-icon">📊</span>
+          <span>Dashboard</span>
+        </button>
+        <button class="nav-item" data-view="pengajuan" id="nav-pengajuan">
+          <span class="nav-icon">📝</span>
+          <span>Pengajuan Surat</span>
+        </button>
+        <button class="nav-item" data-view="antrean">
+          <span class="nav-icon">📬</span>
+          <span>Daftar &amp; Alur Surat</span>
+          <span id="badge-antrean" class="nav-badge hidden">0</span>
+        </button>
+        <button class="nav-item" data-view="penduduk">
+          <span class="nav-icon">👥</span>
+          <span>Data Penduduk</span>
+        </button>
+        <button class="nav-item" data-view="rekap">
+          <span class="nav-icon">📈</span>
+          <span>Rekap Pelayanan</span>
+        </button>
+        <button class="nav-item" data-view="pengaturan">
+          <span class="nav-icon">⚙️</span>
+          <span>Profil Desa</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-card">
+          <div class="user-avatar" id="user-avatar">OP</div>
+          <div class="user-meta">
+            <strong id="user-fullname">Nama Aparat</strong>
+            <span id="user-role-label" class="role-pill">Peran</span>
+          </div>
+        </div>
+        <div class="sidebar-actions">
+          <button id="btn-about-system" class="btn btn-ghost btn-sm" type="button">Info Sistem</button>
+          <button id="btn-logout" class="btn btn-outline-danger btn-sm" type="button">Keluar</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <div class="main-wrapper">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="open-sidebar-btn" class="icon-btn mobile-only" aria-label="Buka menu">☰</button>
+          <div>
+            <h2 id="page-title">Dashboard Pelayanan</h2>
+            <p id="page-subtitle" class="topbar-subtitle">Ringkasan layanan administrasi persuratan desa</p>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <span id="current-date-pill" class="date-pill"></span>
+          <button id="btn-quick-new" class="btn btn-primary btn-sm hidden">+ Buat Pengajuan</button>
+        </div>
+      </header>
+
+      <main class="content-area">
+        <!-- ===== VIEW 1: DASHBOARD ===== -->
+        <section id="view-dashboard" class="view-section active">
+          <div class="kpi-grid" id="dashboard-kpis"></div>
+
+          <div class="dashboard-grid">
+            <div class="card">
+              <div class="card-header">
+                <h3>Alur Persetujuan 3 Peran</h3>
+                <span class="chip">Berjenjang</span>
+              </div>
+              <div class="workflow-steps">
+                <div class="wf-step">
+                  <div class="wf-num">1</div>
+                  <div>
+                    <strong>Operator / Staf Pelayanan</strong>
+                    <p>Input NIK (isi data otomatis), cek kelengkapan berkas per dokumen, dan ajukan permohonan surat.</p>
+                  </div>
+                </div>
+                <div class="wf-step">
+                  <div class="wf-num">2</div>
+                  <div>
+                    <strong>Sekretaris Desa (Sekdes)</strong>
+                    <p>Melakukan verifikasi berkas persyaratan dan kesesuaian data sebelum diteruskan ke Kepala Desa.</p>
+                  </div>
+                </div>
+                <div class="wf-step">
+                  <div class="wf-num">3</div>
+                  <div>
+                    <strong>Kepala Desa (Kades)</strong>
+                    <p>Memberikan persetujuan akhir. Nomor surat terbit otomatis &amp; surat elektronik siap disalin/dicetak.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3>6 Layanan Surat Tersedia</h3>
+                <span class="chip">Standar Desa</span>
+              </div>
+              <div id="dashboard-letter-types" class="letter-type-mini-list"></div>
+            </div>
+          </div>
+
+          <div class="card mt-16">
+            <div class="card-header">
+              <h3 id="dashboard-queue-title">Tugas Perlu Tindakan Anda</h3>
+              <button class="btn btn-ghost btn-sm" data-goto="antrean">Lihat Semua →</button>
+            </div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>No. Registrasi / Surat</th>
+                    <th>Pemohon (NIK)</th>
+                    <th>Jenis Surat</th>
+                    <th>Tanggal</th>
+                    <th>Status</th>
+                    <th>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="dashboard-queue-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===== VIEW 2: PENGAJUAN SURAT (OPERATOR) ===== -->
+        <section id="view-pengajuan" class="view-section">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 id="form-pengajuan-title">Formulir Pengajuan Surat Baru</h3>
+                <p class="muted">Pilih jenis surat, cari penduduk berdasarkan NIK/Nama untuk isi otomatis, lalu periksa kelengkapan berkas.</p>
+              </div>
+              <button type="button" id="btn-reset-pengajuan" class="btn btn-ghost btn-sm">Reset Form</button>
+            </div>
+
+            <form id="pengajuan-form" class="form-stack">
+              <input type="hidden" id="edit-surat-id" value="" />
+
+              <div class="form-grid-2">
+                <div class="form-group">
+                  <label for="jenis-surat-select">1. Pilih Jenis Surat (6 Layanan) *</label>
+                  <select id="jenis-surat-select" required></select>
+                </div>
+
+                <div class="form-group">
+                  <label for="nik-search-input">2. Cari Penduduk (Ketik NIK atau Nama) *</label>
+                  <div class="autocomplete-wrap">
+                    <input type="text" id="nik-search-input" placeholder="Contoh: 320101... atau Budi Santoso" autocomplete="off" />
+                    <div id="nik-suggestions" class="suggestions-dropdown hidden"></div>
+                  </div>
+                  <small class="hint">Data kependudukan akan terisi otomatis setelah memilih penduduk.</small>
+                </div>
+              </div>
+
+              <!-- Auto-filled Resident Box -->
+              <div class="autofill-panel">
+                <div class="autofill-header">
+                  <strong>Data Pemohon (Otomatis dari Data Penduduk / NIK)</strong>
+                  <span id="autofill-status" class="badge badge-neutral">Belum dipilih</span>
+                </div>
+                <div class="autofill-grid">
+                  <div><span class="lbl">NIK</span><strong id="af-nik">-</strong></div>
+                  <div><span class="lbl">No. KK</span><strong id="af-kk">-</strong></div>
+                  <div><span class="lbl">Nama Lengkap</span><strong id="af-nama">-</strong></div>
+                  <div><span class="lbl">Tempat, Tgl Lahir</span><strong id="af-ttl">-</strong></div>
+                  <div><span class="lbl">Jenis Kelamin</span><strong id="af-jk">-</strong></div>
+                  <div><span class="lbl">Agama / Pekerjaan</span><strong id="af-agama-kerja">-</strong></div>
+                  <div class="span-2"><span class="lbl">Alamat</span><strong id="af-alamat">-</strong></div>
+                </div>
+              </div>
+
+              <!-- Dynamic Fields per Letter Type -->
+              <div id="dynamic-letter-fields" class="form-grid-2"></div>
+
+              <div class="form-group">
+                <label for="keperluan-input">Keperluan / Keterangan Tambahan *</label>
+                <textarea id="keperluan-input" rows="2" placeholder="Jelaskan keperluan pengajuan surat secara singkat..." required></textarea>
+              </div>
+
+              <!-- Checklist Berkas per Dokumen -->
+              <div class="checklist-panel">
+                <div class="checklist-header">
+                  <div>
+                    <strong>3. Cek Kelengkapan Berkas per Dokumen</strong>
+                    <p class="muted small">Centang dokumen fisik/digital yang telah diserahkan pemohon.</p>
+                  </div>
+                  <span id="checklist-counter" class="badge badge-neutral">0 / 0 Berkas</span>
+                </div>
+                <div id="berkas-checklist" class="checklist-items"></div>
+              </div>
+
+              <div class="form-actions">
+                <button type="button" id="btn-save-draft" class="btn btn-secondary">Simpan sebagai Draft</button>
+                <button type="submit" class="btn btn-primary">Ajukan ke Sekretaris Desa →</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <!-- ===== VIEW 3: DAFTAR & ALUR SURAT ===== -->
+        <section id="view-antrean" class="view-section">
+          <div class="card">
+            <div class="toolbar">
+              <div class="search-box">
+                <input type="text" id="surat-search" placeholder="Cari nomor surat, NIK, nama pemohon, atau jenis surat..." />
+              </div>
+              <div class="filter-group">
+                <select id="surat-filter-jenis">
+                  <option value="">Semua Jenis Surat</option>
+                </select>
+                <select id="surat-filter-status">
+                  <option value="">Semua Status</option>
+                  <option value="Draft">Draft</option>
+                  <option value="Menunggu Verifikasi Sekdes">Menunggu Verifikasi Sekdes</option>
+                  <option value="Menunggu Persetujuan Kades">Menunggu Persetujuan Kades</option>
+                  <option value="Disetujui / Terbit">Disetujui / Terbit</option>
+                  <option value="Perlu Revisi">Perlu Revisi</option>
+                  <option value="Ditolak">Ditolak</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>No. Reg / Nomor Surat</th>
+                    <th>Tanggal</th>
+                    <th>Pemohon &amp; NIK</th>
+                    <th>Jenis Surat</th>
+                    <th>Berkas</th>
+                    <th>Status Alur</th>
+                    <th>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="surat-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===== VIEW 4: DATA PENDUDUK ===== -->
+        <section id="view-penduduk" class="view-section">
+          <div class="card">
+            <div class="toolbar">
+              <div class="search-box">
+                <input type="text" id="penduduk-search" placeholder="Cari penduduk berdasarkan Nama atau NIK (pencarian teks)..." />
+              </div>
+              <button type="button" id="btn-add-penduduk" class="btn btn-primary">+ Tambah Penduduk</button>
+            </div>
+
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>NIK</th>
+                    <th>No. KK</th>
+                    <th>Nama Lengkap</th>
+                    <th>L/P</th>
+                    <th>Tempat, Tgl Lahir</th>
+                    <th>Pekerjaan</th>
+                    <th>Alamat (RT/RW)</th>
+                    <th>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="penduduk-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===== VIEW 5: REKAP PELAYANAN (HARIAN / BULANAN / TAHUNAN) ===== -->
+        <section id="view-rekap" class="view-section">
+          <div class="card">
+            <div class="rekap-controls">
+              <div class="period-tabs" role="tablist">
+                <button type="button" class="period-tab active" data-period="harian">Rekap Harian</button>
+                <button type="button" class="period-tab" data-period="bulanan">Rekap Bulanan</button>
+                <button type="button" class="period-tab" data-period="tahunan">Rekap Tahunan</button>
+              </div>
+
+              <div class="period-pickers">
+                <input type="date" id="rekap-date" class="picker-input" />
+                <input type="month" id="rekap-month" class="picker-input hidden" />
+                <select id="rekap-year" class="picker-input hidden"></select>
+                <button type="button" id="btn-export-csv" class="btn btn-secondary btn-sm">Ekspor CSV</button>
+                <button type="button" id="btn-print-rekap" class="btn btn-primary btn-sm">Cetak Rekap</button>
+              </div>
+            </div>
+
+            <div id="rekap-summary-cards" class="kpi-grid mt-16"></div>
+
+            <div class="rekap-section-grid mt-16">
+              <div>
+                <h4 class="section-sub">Rekap per Jenis Surat (6 Layanan)</h4>
+                <div class="table-responsive">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Jenis Surat</th>
+                        <th>Total</th>
+                        <th>Terbit</th>
+                        <th>Proses</th>
+                        <th>Revisi/Ditolak</th>
+                      </tr>
+                    </thead>
+                    <tbody id="rekap-by-type-body"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div class="mt-16">
+              <h4 class="section-sub">Rincian Transaksi Pelayanan Periode Terpilih</h4>
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Tanggal</th>
+                      <th>Nomor Surat / Reg</th>
+                      <th>Pemohon (NIK)</th>
+                      <th>Jenis Surat</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="rekap-detail-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===== VIEW 6: PROFIL DESA ===== -->
+        <section id="view-pengaturan" class="view-section">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3>Pengaturan Identitas &amp; Kop Surat Desa</h3>
+                <p class="muted">Data ini digunakan pada header surat elektronik, nomor surat otomatis, dan cetak rekap.</p>
+              </div>
+              <button type="button" id="btn-reset-demo-data" class="btn btn-outline-danger btn-sm">Reset Data Demo</button>
+            </div>
+            <form id="desa-config-form" class="form-stack">
+              <div class="form-grid-2">
+                <div class="form-group">
+                  <label for="cfg-kabupaten">Kabupaten / Kota</label>
+                  <input type="text" id="cfg-kabupaten" required />
+                </div>
+                <div class="form-group">
+                  <label for="cfg-kecamatan">Kecamatan</label>
+                  <input type="text" id="cfg-kecamatan" required />
+                </div>
+                <div class="form-group">
+                  <label for="cfg-desa">Nama Desa</label>
+                  <input type="text" id="cfg-desa" required />
+                </div>
+                <div class="form-group">
+                  <label for="cfg-kode-desa">Kode Surat Desa</label>
+                  <input type="text" id="cfg-kode-desa" required />
+                </div>
+                <div class="form-group">
+                  <label for="cfg-alamat">Alamat Kantor Desa</label>
+                  <input type="text" id="cfg-alamat" required />
+                </div>
+                <div class="form-group">
+                  <label for="cfg-kodepos">Kode Pos</label>
+                  <input type="text" id="cfg-kodepos" required />
+                </div>
+                <div class="form-group">
+                  <label for="cfg-sekdes">Nama Sekretaris Desa</label>
+                  <input type="text" id="cfg-sekdes" required />
+                </div>
+                <div class="form-group">
+                  <label for="cfg-kades">Nama Kepala Desa</label>
+                  <input type="text" id="cfg-kades" required />
+                </div>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn btn-primary">Simpan Profil Desa</button>
+              </div>
+            </form>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: DETAIL & VERIFIKASI / PERSETUJUAN SURAT ================= -->
+  <div id="modal-detail" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-detail-title">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <div>
+          <h3 id="modal-detail-title">Detail Permohonan Surat</h3>
+          <span id="modal-detail-badge" class="badge">Status</span>
+        </div>
+        <button type="button" class="icon-btn modal-close" data-close="modal-detail">✕</button>
+      </div>
+      <div class="modal-body" id="modal-detail-body"></div>
+      <div class="modal-footer" id="modal-detail-footer"></div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: PREVIEW & SALIN SURAT ELEKTRONIK ================= -->
+  <div id="modal-letter" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-letter-title">
+    <div class="modal-dialog modal-xl">
+      <div class="modal-header no-print">
+        <div>
+          <h3 id="modal-letter-title">Pratinjau Surat Elektronik</h3>
+          <p class="muted small">Salin teks surat elektronik atau cetak sebagai dokumen resmi.</p>
+        </div>
+        <div class="modal-header-actions">
+          <button type="button" id="btn-copy-letter" class="btn btn-secondary btn-sm">📋 Salin Teks Surat</button>
+          <button type="button" id="btn-print-letter" class="btn btn-primary btn-sm">🖨️ Cetak Surat</button>
+          <button type="button" class="icon-btn modal-close" data-close="modal-letter">✕</button>
+        </div>
+      </div>
+      <div class="modal-body letter-preview-bg">
+        <article id="letter-paper" class="letter-paper"></article>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: TAMBAH / EDIT PENDUDUK ================= -->
+  <div id="modal-penduduk" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-penduduk-title">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="modal-penduduk-title">Tambah Data Penduduk</h3>
+        <button type="button" class="icon-btn modal-close" data-close="modal-penduduk">✕</button>
+      </div>
+      <form id="penduduk-form" class="modal-body form-stack">
+        <input type="hidden" id="penduduk-edit-nik" value="" />
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="p-nik">NIK (16 Digit) *</label>
+            <input type="text" id="p-nik" maxlength="16" pattern="[0-9]{16}" required placeholder="320101..." />
+          </div>
+          <div class="form-group">
+            <label for="p-kk">No. KK (16 Digit) *</label>
+            <input type="text" id="p-kk" maxlength="16" pattern="[0-9]{16}" required placeholder="320101..." />
+          </div>
+          <div class="form-group span-2">
+            <label for="p-nama">Nama Lengkap *</label>
+            <input type="text" id="p-nama" required />
+          </div>
+          <div class="form-group">
+            <label for="p-tempat-lahir">Tempat Lahir *</label>
+            <input type="text" id="p-tempat-lahir" required />
+          </div>
+          <div class="form-group">
+            <label for="p-tgl-lahir">Tanggal Lahir *</label>
+            <input type="date" id="p-tgl-lahir" required />
+          </div>
+          <div class="form-group">
+            <label for="p-jk">Jenis Kelamin *</label>
+            <select id="p-jk" required>
+              <option value="Laki-laki">Laki-laki</option>
+              <option value="Perempuan">Perempuan</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="p-agama">Agama *</label>
+            <select id="p-agama" required>
+              <option value="Islam">Islam</option>
+              <option value="Kristen">Kristen</option>
+              <option value="Katolik">Katolik</option>
+              <option value="Hindu">Hindu</option>
+              <option value="Buddha">Buddha</option>
+              <option value="Konghucu">Konghucu</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="p-status-kawin">Status Perkawinan *</label>
+            <select id="p-status-kawin" required>
+              <option value="Belum Kawin">Belum Kawin</option>
+              <option value="Kawin">Kawin</option>
+              <option value="Cerai Hidup">Cerai Hidup</option>
+              <option value="Cerai Mati">Cerai Mati</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="p-pekerjaan">Pekerjaan *</label>
+            <input type="text" id="p-pekerjaan" required placeholder="Contoh: Petani / Wiraswasta" />
+          </div>
+          <div class="form-group span-2">
+            <label for="p-alamat">Alamat (Dusun / Jalan) *</label>
+            <input type="text" id="p-alamat" required placeholder="Contoh: Dusun Krajan" />
+          </div>
+          <div class="form-group">
+            <label for="p-rt">RT *</label>
+            <input type="text" id="p-rt" required placeholder="001" />
+          </div>
+          <div class="form-group">
+            <label for="p-rw">RW *</label>
+            <input type="text" id="p-rw" required placeholder="002" />
+          </div>
+        </div>
+        <div class="modal-footer-inline">
+          <button type="button" class="btn btn-ghost modal-close" data-close="modal-penduduk">Batal</button>
+          <button type="submit" class="btn btn-primary">Simpan Data Penduduk</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: INFO SISTEM & REFERENSI ================= -->
+  <div id="modal-about" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-about-title">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3 id="modal-about-title">Informasi Sistem &amp; Spesifikasi Proyek</h3>
+        <button type="button" class="icon-btn modal-close" data-close="modal-about">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="about-box">
+          <p><strong>SIPADES</strong> adalah prototipe aplikasi web pelayanan administrasi surat desa yang dibangun tanpa framework server (HTML5, CSS3, JavaScript ES6 + <code>localStorage</code>) dan bersifat tertutup untuk aparat desa.</p>
+          <ul class="feature-list">
+            <li><strong>Alur Persetujuan 3 Peran Berjenjang:</strong> Operator (Input &amp; Cek Berkas) → Sekretaris Desa (Verifikasi Berkas) → Kepala Desa (Persetujuan Akhir).</li>
+            <li><strong>6 Jenis Surat Layanan:</strong> Surat Pengantar KTP, SK Domisili, SKTM, SK Usaha, Surat Pengantar SKCK, dan Surat Keterangan Kelahiran.</li>
+            <li><strong>Data Penduduk Berbasis NIK:</strong> Pencarian teks berdasarkan Nama atau NIK serta pengisian data pemohon otomatis dari NIK.</li>
+            <li><strong>Cek Berkas per Dokumen:</strong> Verifikasi kelengkapan setiap syarat dokumen sesuai jenis surat.</li>
+            <li><strong>Nomor Surat Otomatis &amp; Surat Elektronik:</strong> Penomoran surat berurutan otomatis saat disetujui Kades, lengkap dengan fitur <em>Salin Teks Surat</em> dan cetak resmi.</li>
+            <li><strong>Rekap Pelayanan:</strong> Laporan periode Harian, Bulanan, dan Tahunan dengan ekspor CSV dan cetak rekap.</li>
+          </ul>
+          <hr class="divider" />
+          <p class="small muted">Disusun sesuai spesifikasi tugas Analisis dan Desain Perangkat Lunak — Fakhri Azis Luthfiansyah (NIM 240511113, TI24F) dengan acuan perbandingan 50 jurnal penelitian sistem informasi administrasi desa (2021–2026).</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Printable Rekap Container (hidden on screen, shown when printing rekap) -->
+  <div id="print-rekap-area" class="print-only"></div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
