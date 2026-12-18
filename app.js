@@ -1570,12 +1570,6 @@
       );
     });
 
-    document.querySelectorAll('.demo-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        handleLogin(btn.getAttribute('data-user'), btn.getAttribute('data-pass'));
-      });
-    });
-
     document.getElementById('btn-logout').addEventListener('click', logout);
     document.getElementById('btn-about-system').addEventListener('click', () => openModal('modal-about'));
 
