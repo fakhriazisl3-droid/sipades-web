@@ -1,22 +1,17 @@
 (function () {
   'use strict';
 
-  const STORAGE_KEYS = {
-    session: 'sipades_session_v1',
-    penduduk: 'sipades_penduduk_v1',
-    surat: 'sipades_surat_v1',
-    config: 'sipades_config_v1',
-    seq: 'sipades_seq_v1'
-  };
+  const sb = window.supabase.createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.publishableKey);
 
   const state = {
     currentUser: null,
     penduduk: [],
     surat: [],
-    config: null,
-    seq: 2,
+    config: { ...DEFAULT_DESA_CONFIG },
     selectedPenduduk: null,
-    rekapPeriod: 'harian'
+    rekapPeriod: 'harian',
+    realtimeChannel: null,
+    syncTimer: null
   };
 
   // ================= UTILITIES =================
@@ -37,7 +32,7 @@
 
   function formatDateID(isoDate) {
     if (!isoDate) return '-';
-    const parts = isoDate.split('-');
+    const parts = String(isoDate).split('-');
     if (parts.length !== 3) return isoDate;
     const months = [
       'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
@@ -45,11 +40,6 @@
     ];
     const mIdx = parseInt(parts[1], 10) - 1;
     return `${parseInt(parts[2], 10)} ${months[mIdx] || parts[1]} ${parts[0]}`;
-  }
-
-  function toRomanMonth(monthNumber) {
-    const romans = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
-    return romans[monthNumber - 1] || 'I';
   }
 
   function escapeHTML(str) {
@@ -69,7 +59,7 @@
     clearTimeout(showToast._timer);
     showToast._timer = setTimeout(() => {
       toast.classList.add('hidden');
-    }, 3200);
+    }, 3400);
   }
 
   function getSuratType(jenisId) {
@@ -92,102 +82,199 @@
     }
   }
 
-  function generateNextNomorSurat(jenisId, dateIso) {
-    const jenis = getSuratType(jenisId);
-    state.seq += 1;
-    saveStorage(STORAGE_KEYS.seq, state.seq);
-    const urut = String(state.seq).padStart(3, '0');
-    const [year, month] = (dateIso || todayISO()).split('-');
-    const roman = toRomanMonth(parseInt(month, 10));
-    return `${jenis.kodeKlasifikasi} / ${urut} / ${state.config.kodeDesa} / ${roman} / ${year}`;
+  // ================= DB ROW MAPPERS =================
+  function mapConfigFromDB(row) {
+    if (!row) return { ...DEFAULT_DESA_CONFIG };
+    return {
+      kabupaten: row.kabupaten,
+      kecamatan: row.kecamatan,
+      desa: row.desa,
+      kodeDesa: row.kode_desa,
+      alamat: row.alamat,
+      kodePos: row.kode_pos,
+      namaSekdes: row.nama_sekdes,
+      namaKades: row.nama_kades
+    };
   }
 
-  function generateNextRegId() {
-    const year = todayISO().slice(0, 4);
-    const maxNum = state.surat.reduce((max, s) => {
-      const m = String(s.id).match(/(\d+)$/);
-      return m ? Math.max(max, parseInt(m[1], 10)) : max;
-    }, 0);
-    return `REG-${year}-${String(maxNum + 1).padStart(3, '0')}`;
+  function mapPendudukFromDB(row) {
+    return {
+      nik: row.nik,
+      noKk: row.no_kk,
+      nama: row.nama,
+      tempatLahir: row.tempat_lahir,
+      tglLahir: row.tgl_lahir,
+      jk: row.jk,
+      agama: row.agama,
+      statusKawin: row.status_kawin,
+      pekerjaan: row.pekerjaan,
+      alamat: row.alamat,
+      rt: row.rt,
+      rw: row.rw
+    };
   }
 
-  // ================= STORAGE =================
-  function loadStorage(key, fallback) {
-    try {
-      const raw = localStorage.getItem(key);
-      return raw ? JSON.parse(raw) : fallback;
-    } catch {
-      return fallback;
+  function mapPendudukToDB(p) {
+    return {
+      nik: p.nik,
+      no_kk: p.noKk,
+      nama: p.nama,
+      tempat_lahir: p.tempatLahir,
+      tgl_lahir: p.tglLahir,
+      jk: p.jk,
+      agama: p.agama,
+      status_kawin: p.statusKawin,
+      pekerjaan: p.pekerjaan,
+      alamat: p.alamat,
+      rt: p.rt,
+      rw: p.rw
+    };
+  }
+
+  function mapSuratFromDB(row) {
+    return {
+      id: row.id,
+      nomorSurat: row.nomor_surat || '',
+      jenisId: row.jenis_id,
+      nik: row.nik,
+      pemohon: row.pemohon || {},
+      keperluan: row.keperluan,
+      extraData: row.extra_data || {},
+      checklist: Array.isArray(row.checklist) ? row.checklist : [],
+      status: row.status,
+      tanggalPengajuan: row.tanggal_pengajuan,
+      tanggalTerbit: row.tanggal_terbit || '',
+      catatanSekdes: row.catatan_sekdes || '',
+      catatanKades: row.catatan_kades || '',
+      riwayat: Array.isArray(row.riwayat) ? row.riwayat : []
+    };
+  }
+
+  // ================= SUPABASE DATA & REALTIME =================
+  function setSyncPill(text) {
+    const el = document.getElementById('db-sync-pill');
+    if (el) el.textContent = text;
+  }
+
+  async function fetchAllData() {
+    setSyncPill('Menyinkronkan...');
+    const [cfgRes, penRes, surRes] = await Promise.all([
+      sb.from('sipades_desa_config').select('*').eq('id', 1).maybeSingle(),
+      sb.from('sipades_penduduk').select('*').order('nama', { ascending: true }),
+      sb.from('sipades_surat').select('*').order('created_at', { ascending: false }).order('id', { ascending: false })
+    ]);
+
+    if (cfgRes.error) throw cfgRes.error;
+    if (penRes.error) throw penRes.error;
+    if (surRes.error) throw surRes.error;
+
+    state.config = mapConfigFromDB(cfgRes.data);
+    state.penduduk = (penRes.data || []).map(mapPendudukFromDB);
+    state.surat = (surRes.data || []).map(mapSuratFromDB);
+    setSyncPill('Database Online · Live');
+  }
+
+  function scheduleRealtimeRefresh() {
+    clearTimeout(state.syncTimer);
+    state.syncTimer = setTimeout(async () => {
+      if (!state.currentUser) return;
+      try {
+        await fetchAllData();
+        renderAll();
+      } catch (err) {
+        console.error('Realtime refresh error:', err);
+      }
+    }, 250);
+  }
+
+  function subscribeRealtime() {
+    unsubscribeRealtime();
+    state.realtimeChannel = sb
+      .channel('sipades-realtime')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'sipades_surat' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'sipades_penduduk' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'sipades_desa_config' }, scheduleRealtimeRefresh)
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          setSyncPill('Database Online · Live');
+        }
+      });
+  }
+
+  function unsubscribeRealtime() {
+    if (state.realtimeChannel) {
+      sb.removeChannel(state.realtimeChannel);
+      state.realtimeChannel = null;
     }
-  }
-
-  function saveStorage(key, value) {
-    localStorage.setItem(key, JSON.stringify(value));
-  }
-
-  function initData() {
-    const today = todayISO();
-    const savedConfig = loadStorage(STORAGE_KEYS.config, null);
-    const savedPenduduk = loadStorage(STORAGE_KEYS.penduduk, null);
-    const savedSurat = loadStorage(STORAGE_KEYS.surat, null);
-    const savedSeq = loadStorage(STORAGE_KEYS.seq, null);
-
-    state.config = savedConfig || { ...DEFAULT_DESA_CONFIG };
-    state.penduduk = savedPenduduk || INITIAL_PENDUDUK.map((p) => ({ ...p }));
-    state.surat = savedSurat || buildInitialSurat(today);
-    state.seq = typeof savedSeq === 'number' ? savedSeq : 2;
-
-    if (!savedConfig) saveStorage(STORAGE_KEYS.config, state.config);
-    if (!savedPenduduk) saveStorage(STORAGE_KEYS.penduduk, state.penduduk);
-    if (!savedSurat) saveStorage(STORAGE_KEYS.surat, state.surat);
-    if (typeof savedSeq !== 'number') saveStorage(STORAGE_KEYS.seq, state.seq);
-
-    const sessionUser = loadStorage(STORAGE_KEYS.session, null);
-    if (sessionUser) {
-      const valid = STAFF_ACCOUNTS.find((a) => a.username === sessionUser.username);
-      if (valid) state.currentUser = valid;
-    }
-  }
-
-  function resetDemoData() {
-    if (!confirm('Reset seluruh data surat, penduduk, dan profil desa ke data awal demo?')) return;
-    const today = todayISO();
-    state.config = { ...DEFAULT_DESA_CONFIG };
-    state.penduduk = INITIAL_PENDUDUK.map((p) => ({ ...p }));
-    state.surat = buildInitialSurat(today);
-    state.seq = 2;
-    saveStorage(STORAGE_KEYS.config, state.config);
-    saveStorage(STORAGE_KEYS.penduduk, state.penduduk);
-    saveStorage(STORAGE_KEYS.surat, state.surat);
-    saveStorage(STORAGE_KEYS.seq, state.seq);
-    renderAll();
-    showToast('Data demo berhasil dikembalikan ke kondisi awal.');
   }
 
   // ================= AUTH & NAVIGATION =================
-  function handleLogin(username, password) {
-    const account = STAFF_ACCOUNTS.find(
-      (a) => a.username === username.trim().toLowerCase() && a.password === password
-    );
-    const errorEl = document.getElementById('login-error');
-    if (!account) {
-      errorEl.textContent = 'Username atau kata sandi aparat desa tidak valid.';
-      errorEl.classList.remove('hidden');
-      return;
-    }
-    errorEl.classList.add('hidden');
-    state.currentUser = account;
-    saveStorage(STORAGE_KEYS.session, { username: account.username });
-    showApp();
-    showToast(`Selamat datang, ${account.nama} (${account.roleLabel})`);
+  async function loadStaffProfile(userId) {
+    const { data, error } = await sb
+      .from('sipades_staff')
+      .select('user_id, username, email, nama, role, role_label, initials')
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (error) throw error;
+    if (!data) throw new Error('Akun ini tidak terdaftar sebagai aparat desa SIPADES.');
+    return {
+      userId: data.user_id,
+      username: data.username,
+      email: data.email,
+      nama: data.nama,
+      role: data.role,
+      roleLabel: data.role_label,
+      initials: data.initials
+    };
   }
 
-  function logout() {
+  async function handleLogin(usernameOrEmail, password) {
+    const errorEl = document.getElementById('login-error');
+    errorEl.classList.add('hidden');
+
+    const raw = usernameOrEmail.trim().toLowerCase();
+    const email = raw.includes('@') ? raw : (STAFF_EMAIL_MAP[raw] || `${raw}@sipades.desa.id`);
+
+    try {
+      const { data, error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+
+      state.currentUser = await loadStaffProfile(data.user.id);
+      await fetchAllData();
+      subscribeRealtime();
+      showApp();
+      showToast(`Selamat datang, ${state.currentUser.nama} (${state.currentUser.roleLabel})`);
+    } catch (err) {
+      errorEl.textContent = err && err.message ? err.message : 'Login gagal. Periksa username/email dan kata sandi.';
+      errorEl.classList.remove('hidden');
+    }
+  }
+
+  async function logout() {
+    unsubscribeRealtime();
+    await sb.auth.signOut();
     state.currentUser = null;
-    localStorage.removeItem(STORAGE_KEYS.session);
+    state.penduduk = [];
+    state.surat = [];
     document.getElementById('app-shell').classList.add('hidden');
     document.getElementById('login-screen').classList.remove('hidden');
     document.getElementById('login-form').reset();
+  }
+
+  async function bootstrapSession() {
+    try {
+      const { data } = await sb.auth.getSession();
+      if (data && data.session && data.session.user) {
+        state.currentUser = await loadStaffProfile(data.session.user.id);
+        await fetchAllData();
+        subscribeRealtime();
+        showApp();
+      }
+    } catch (err) {
+      console.error('Session restore error:', err);
+      await sb.auth.signOut();
+    }
   }
 
   function showApp() {
@@ -530,7 +617,7 @@
     };
   }
 
-  function savePengajuan(targetStatus) {
+  async function savePengajuan(targetStatus) {
     const payload = collectPengajuanPayload(targetStatus);
     if (!payload) return;
 
@@ -540,37 +627,50 @@
       ? `Menyimpan draft (${payload.checkedCount}/${payload.checklist.length} berkas)`
       : `Mengajukan permohonan ke Sekdes (${payload.checkedCount}/${payload.checklist.length} berkas)`;
 
-    if (editId) {
-      const idx = state.surat.findIndex((s) => s.id === editId);
-      if (idx !== -1) {
-        const existing = state.surat[idx];
-        state.surat[idx] = {
-          ...existing,
-          ...payload,
-          status: targetStatus,
-          riwayat: [...existing.riwayat, { waktu: nowTimestamp(), oleh: actor, aksi: aksiText }]
-        };
+    try {
+      if (editId) {
+        const existing = state.surat.find((s) => s.id === editId);
+        const riwayat = [...(existing ? existing.riwayat : []), { waktu: nowTimestamp(), oleh: actor, aksi: aksiText }];
+        const { error } = await sb
+          .from('sipades_surat')
+          .update({
+            jenis_id: payload.jenisId,
+            nik: payload.nik,
+            pemohon: payload.pemohon,
+            keperluan: payload.keperluan,
+            extra_data: payload.extraData,
+            checklist: payload.checklist,
+            status: targetStatus,
+            riwayat,
+            updated_at: new Date().toISOString()
+          })
+          .eq('id', editId);
+        if (error) throw error;
+      } else {
+        const { error } = await sb
+          .from('sipades_surat')
+          .insert({
+            jenis_id: payload.jenisId,
+            nik: payload.nik,
+            pemohon: payload.pemohon,
+            keperluan: payload.keperluan,
+            extra_data: payload.extraData,
+            checklist: payload.checklist,
+            status: targetStatus,
+            tanggal_pengajuan: todayISO(),
+            riwayat: [{ waktu: nowTimestamp(), oleh: actor, aksi: aksiText }]
+          });
+        if (error) throw error;
       }
-    } else {
-      const newSurat = {
-        id: generateNextRegId(),
-        nomorSurat: '',
-        ...payload,
-        status: targetStatus,
-        tanggalPengajuan: todayISO(),
-        tanggalTerbit: '',
-        catatanSekdes: '',
-        catatanKades: '',
-        riwayat: [{ waktu: nowTimestamp(), oleh: actor, aksi: aksiText }]
-      };
-      state.surat.unshift(newSurat);
-    }
 
-    saveStorage(STORAGE_KEYS.surat, state.surat);
-    resetPengajuanForm();
-    renderAll();
-    switchView('antrean');
-    showToast(targetStatus === 'Draft' ? 'Permohonan disimpan sebagai Draft.' : 'Permohonan berhasil diajukan ke Sekretaris Desa.');
+      await fetchAllData();
+      resetPengajuanForm();
+      renderAll();
+      switchView('antrean');
+      showToast(targetStatus === 'Draft' ? 'Permohonan disimpan sebagai Draft di database.' : 'Permohonan berhasil diajukan ke Sekretaris Desa.');
+    } catch (err) {
+      showToast(`Gagal menyimpan permohonan: ${err.message}`);
+    }
   }
 
   function startEditSurat(suratId) {
@@ -627,7 +727,7 @@
         s.id.toLowerCase().includes(q) ||
         (s.nomorSurat && s.nomorSurat.toLowerCase().includes(q)) ||
         s.nik.toLowerCase().includes(q) ||
-        s.pemohon.nama.toLowerCase().includes(q) ||
+        (s.pemohon.nama || '').toLowerCase().includes(q) ||
         jenis.nama.toLowerCase().includes(q)
       );
     });
@@ -749,7 +849,6 @@
 
     document.getElementById('modal-detail-body').innerHTML = bodyHTML;
 
-    // Bind checklist styling for Sekdes
     if (canSekdesCheck) {
       document.querySelectorAll('#modal-detail-body .detail-cb').forEach((cb) => {
         cb.addEventListener('change', () => {
@@ -787,7 +886,6 @@
     buttons.push(`<button type="button" class="btn btn-ghost modal-close" data-close="modal-detail">Tutup</button>`);
     footer.innerHTML = buttons.join('');
 
-    // Wire footer buttons
     const btnLetter = document.getElementById('md-btn-letter');
     if (btnLetter) btnLetter.onclick = () => { closeModal('modal-detail'); openLetterPreview(s.id); };
 
@@ -796,13 +894,18 @@
 
     const btnDelete = document.getElementById('md-btn-delete');
     if (btnDelete) {
-      btnDelete.onclick = () => {
-        if (!confirm('Hapus permohonan ini?')) return;
-        state.surat = state.surat.filter((item) => item.id !== s.id);
-        saveStorage(STORAGE_KEYS.surat, state.surat);
-        closeModal('modal-detail');
-        renderAll();
-        showToast('Permohonan berhasil dihapus.');
+      btnDelete.onclick = async () => {
+        if (!confirm('Hapus permohonan ini dari database?')) return;
+        try {
+          const { error } = await sb.from('sipades_surat').delete().eq('id', s.id);
+          if (error) throw error;
+          await fetchAllData();
+          closeModal('modal-detail');
+          renderAll();
+          showToast('Permohonan berhasil dihapus.');
+        } catch (err) {
+          showToast(`Gagal menghapus: ${err.message}`);
+        }
       };
     }
 
@@ -831,16 +934,15 @@
     openModal('modal-detail');
   }
 
-  function processSekdesDecision(suratId, action) {
-    const idx = state.surat.findIndex((s) => s.id === suratId);
-    if (idx === -1) return;
-    const s = state.surat[idx];
+  async function processSekdesDecision(suratId, action) {
+    const s = state.surat.find((item) => item.id === suratId);
+    if (!s) return;
     const note = (document.getElementById('detail-action-note').value || '').trim();
 
-    // Persist any checklist adjustments made by Sekdes
+    const updatedChecklist = s.checklist.map((item) => ({ ...item }));
     document.querySelectorAll('#modal-detail-body .detail-cb').forEach((cb) => {
       const i = parseInt(cb.getAttribute('data-idx'), 10);
-      if (s.checklist[i]) s.checklist[i].checked = cb.checked;
+      if (updatedChecklist[i]) updatedChecklist[i].checked = cb.checked;
     });
 
     if ((action === 'revise' || action === 'reject') && !note) {
@@ -849,31 +951,54 @@
     }
 
     const actor = `${state.currentUser.nama} (${state.currentUser.roleLabel})`;
-    s.catatanSekdes = note || 'Berkas telah diverifikasi dan lengkap.';
+    const catatanSekdes = note || 'Berkas telah diverifikasi dan lengkap.';
+    let newStatus = s.status;
+    let aksiLog = '';
 
     if (action === 'forward') {
-      s.status = 'Menunggu Persetujuan Kades';
-      s.riwayat.push({ waktu: nowTimestamp(), oleh: actor, aksi: `Memverifikasi berkas & meneruskan ke Kepala Desa` });
-      showToast('Surat diverifikasi dan diteruskan ke Kepala Desa.');
+      newStatus = 'Menunggu Persetujuan Kades';
+      aksiLog = 'Memverifikasi berkas & meneruskan ke Kepala Desa';
     } else if (action === 'revise') {
-      s.status = 'Perlu Revisi';
-      s.riwayat.push({ waktu: nowTimestamp(), oleh: actor, aksi: `Mengembalikan untuk revisi: ${note}` });
-      showToast('Permohonan dikembalikan ke Operator untuk revisi.');
+      newStatus = 'Perlu Revisi';
+      aksiLog = `Mengembalikan untuk revisi: ${note}`;
     } else {
-      s.status = 'Ditolak';
-      s.riwayat.push({ waktu: nowTimestamp(), oleh: actor, aksi: `Menolak permohonan: ${note}` });
-      showToast('Permohonan ditolak.');
+      newStatus = 'Ditolak';
+      aksiLog = `Menolak permohonan: ${note}`;
     }
 
-    saveStorage(STORAGE_KEYS.surat, state.surat);
-    closeModal('modal-detail');
-    renderAll();
+    const updatedRiwayat = [...s.riwayat, { waktu: nowTimestamp(), oleh: actor, aksi: aksiLog }];
+
+    try {
+      const { error } = await sb
+        .from('sipades_surat')
+        .update({
+          checklist: updatedChecklist,
+          catatan_sekdes: catatanSekdes,
+          status: newStatus,
+          riwayat: updatedRiwayat,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', s.id);
+      if (error) throw error;
+
+      await fetchAllData();
+      closeModal('modal-detail');
+      renderAll();
+      showToast(
+        action === 'forward'
+          ? 'Surat diverifikasi dan diteruskan ke Kepala Desa.'
+          : action === 'revise'
+            ? 'Permohonan dikembalikan ke Operator untuk revisi.'
+            : 'Permohonan ditolak.'
+      );
+    } catch (err) {
+      showToast(`Gagal memproses verifikasi Sekdes: ${err.message}`);
+    }
   }
 
-  function processKadesDecision(suratId, action) {
-    const idx = state.surat.findIndex((s) => s.id === suratId);
-    if (idx === -1) return;
-    const s = state.surat[idx];
+  async function processKadesDecision(suratId, action) {
+    const s = state.surat.find((item) => item.id === suratId);
+    if (!s) return;
     const note = (document.getElementById('detail-action-note').value || '').trim();
 
     if ((action === 'revise' || action === 'reject') && !note) {
@@ -882,32 +1007,46 @@
     }
 
     const actor = `${state.currentUser.nama} (${state.currentUser.roleLabel})`;
-    s.catatanKades = note || (action === 'approve' ? 'Disetujui untuk diterbitkan.' : '');
 
-    if (action === 'approve') {
-      const today = todayISO();
-      s.tanggalTerbit = today;
-      s.nomorSurat = generateNextNomorSurat(s.jenisId, today);
-      s.status = 'Disetujui / Terbit';
-      s.riwayat.push({
-        waktu: nowTimestamp(),
-        oleh: actor,
-        aksi: `Menyetujui & menerbitkan surat nomor ${s.nomorSurat}`
-      });
-      showToast(`Surat disetujui dan diterbitkan dengan nomor ${s.nomorSurat}`);
-    } else if (action === 'revise') {
-      s.status = 'Perlu Revisi';
-      s.riwayat.push({ waktu: nowTimestamp(), oleh: actor, aksi: `Kepala Desa mengembalikan untuk revisi: ${note}` });
-      showToast('Permohonan dikembalikan untuk revisi.');
-    } else {
-      s.status = 'Ditolak';
-      s.riwayat.push({ waktu: nowTimestamp(), oleh: actor, aksi: `Kepala Desa menolak permohonan: ${note}` });
-      showToast('Permohonan ditolak oleh Kepala Desa.');
+    try {
+      if (action === 'approve') {
+        const { data, error } = await sb.rpc('sipades_issue_surat', {
+          p_surat_id: s.id,
+          p_catatan_kades: note,
+          p_actor: actor,
+          p_waktu: nowTimestamp()
+        });
+        if (error) throw error;
+        await fetchAllData();
+        closeModal('modal-detail');
+        renderAll();
+        showToast(`Surat disetujui dan diterbitkan dengan nomor ${data.nomor_surat}`);
+        return;
+      }
+
+      const newStatus = action === 'revise' ? 'Perlu Revisi' : 'Ditolak';
+      const aksiLog = action === 'revise'
+        ? `Kepala Desa mengembalikan untuk revisi: ${note}`
+        : `Kepala Desa menolak permohonan: ${note}`;
+
+      const { error } = await sb
+        .from('sipades_surat')
+        .update({
+          catatan_kades: note,
+          status: newStatus,
+          riwayat: [...s.riwayat, { waktu: nowTimestamp(), oleh: actor, aksi: aksiLog }],
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', s.id);
+      if (error) throw error;
+
+      await fetchAllData();
+      closeModal('modal-detail');
+      renderAll();
+      showToast(action === 'revise' ? 'Permohonan dikembalikan untuk revisi.' : 'Permohonan ditolak oleh Kepala Desa.');
+    } catch (err) {
+      showToast(`Gagal memproses keputusan Kepala Desa: ${err.message}`);
     }
-
-    saveStorage(STORAGE_KEYS.surat, state.surat);
-    closeModal('modal-detail');
-    renderAll();
   }
 
   // ================= OFFICIAL LETTER GENERATOR (ELEKTRONIK + SALIN + CETAK) =================
@@ -918,7 +1057,7 @@
     const nomorDisplay = s.nomorSurat || '[DRAFT - BELUM BERNOMOR RESMI]';
     const tanggalSurat = formatDateID(s.tanggalTerbit || todayISO());
 
-    let intro = `Yang bertanda tangan di bawah ini Kepala ${cfg.desa}, ${cfg.kecamatan}, ${cfg.kabupaten}, menerangkan dengan sebenarnya bahwa:`;
+    const intro = `Yang bertanda tangan di bawah ini Kepala ${cfg.desa}, ${cfg.kecamatan}, ${cfg.kabupaten}, menerangkan dengan sebenarnya bahwa:`;
     let bodyNote = '';
     const extraPairs = [];
 
@@ -1136,7 +1275,7 @@
     openModal('modal-penduduk');
   }
 
-  function savePendudukForm(e) {
+  async function savePendudukForm(e) {
     e.preventDefault();
     const editNik = document.getElementById('penduduk-edit-nik').value;
     const data = {
@@ -1154,22 +1293,28 @@
       rw: document.getElementById('p-rw').value.trim()
     };
 
-    if (editNik) {
-      const idx = state.penduduk.findIndex((p) => p.nik === editNik);
-      if (idx !== -1) state.penduduk[idx] = data;
-      showToast('Data penduduk berhasil diperbarui.');
-    } else {
-      if (state.penduduk.some((p) => p.nik === data.nik)) {
-        showToast('NIK tersebut sudah terdaftar di database penduduk.');
-        return;
+    try {
+      if (editNik) {
+        const { error } = await sb
+          .from('sipades_penduduk')
+          .update(mapPendudukToDB(data))
+          .eq('nik', editNik);
+        if (error) throw error;
+        showToast('Data penduduk berhasil diperbarui.');
+      } else {
+        const { error } = await sb
+          .from('sipades_penduduk')
+          .insert(mapPendudukToDB(data));
+        if (error) throw error;
+        showToast('Penduduk baru berhasil ditambahkan ke database.');
       }
-      state.penduduk.unshift(data);
-      showToast('Penduduk baru berhasil ditambahkan.');
-    }
 
-    saveStorage(STORAGE_KEYS.penduduk, state.penduduk);
-    closeModal('modal-penduduk');
-    renderAll();
+      await fetchAllData();
+      closeModal('modal-penduduk');
+      renderAll();
+    } catch (err) {
+      showToast(`Gagal menyimpan data penduduk: ${err.message}`);
+    }
   }
 
   // ================= REKAP PELAYANAN (HARIAN / BULANAN / TAHUNAN) =================
@@ -1198,11 +1343,11 @@
     } else if (period === 'bulanan') {
       const m = document.getElementById('rekap-month').value || todayISO().slice(0, 7);
       label = `Bulanan (${m})`;
-      items = state.surat.filter((s) => s.tanggalPengajuan.startsWith(m));
+      items = state.surat.filter((s) => (s.tanggalPengajuan || '').startsWith(m));
     } else {
       const y = document.getElementById('rekap-year').value || todayISO().slice(0, 4);
       label = `Tahunan (${y})`;
-      items = state.surat.filter((s) => s.tanggalPengajuan.startsWith(y));
+      items = state.surat.filter((s) => (s.tanggalPengajuan || '').startsWith(y));
     }
 
     return { period, label, items };
@@ -1300,7 +1445,7 @@
     const { label, items } = getFilteredRekapData();
     const cfg = state.config;
     const rowsHTML = items.length === 0
-      ? '<tr><td colspan="5" style="text-align:center;padding:14px;">Tidak ada transaksi pada periode ini.</td></tr>'
+      ? '<tr><td colspan="6" style="text-align:center;padding:14px;">Tidak ada transaksi pada periode ini.</td></tr>'
       : items.map((s, idx) => `
           <tr>
             <td>${idx + 1}</td>
@@ -1353,21 +1498,32 @@
     document.getElementById('cfg-kades').value = c.namaKades;
   }
 
-  function saveConfigForm(e) {
+  async function saveConfigForm(e) {
     e.preventDefault();
-    state.config = {
+    const updated = {
       kabupaten: document.getElementById('cfg-kabupaten').value.trim(),
       kecamatan: document.getElementById('cfg-kecamatan').value.trim(),
       desa: document.getElementById('cfg-desa').value.trim(),
-      kodeDesa: document.getElementById('cfg-kode-desa').value.trim(),
+      kode_desa: document.getElementById('cfg-kode-desa').value.trim(),
       alamat: document.getElementById('cfg-alamat').value.trim(),
-      kodePos: document.getElementById('cfg-kodepos').value.trim(),
-      namaSekdes: document.getElementById('cfg-sekdes').value.trim(),
-      namaKades: document.getElementById('cfg-kades').value.trim()
+      kode_pos: document.getElementById('cfg-kodepos').value.trim(),
+      nama_sekdes: document.getElementById('cfg-sekdes').value.trim(),
+      nama_kades: document.getElementById('cfg-kades').value.trim(),
+      updated_at: new Date().toISOString()
     };
-    saveStorage(STORAGE_KEYS.config, state.config);
-    renderAll();
-    showToast('Profil & Kop Surat Desa berhasil disimpan.');
+
+    try {
+      const { error } = await sb
+        .from('sipades_desa_config')
+        .update(updated)
+        .eq('id', 1);
+      if (error) throw error;
+      await fetchAllData();
+      renderAll();
+      showToast('Profil & Kop Surat Desa berhasil disimpan ke database.');
+    } catch (err) {
+      showToast(`Gagal menyimpan profil desa: ${err.message}`);
+    }
   }
 
   // ================= MODALS =================
@@ -1381,7 +1537,6 @@
 
   // ================= EVENT WIRING =================
   function bindEvents() {
-    // Login form & quick demo role buttons
     document.getElementById('login-form').addEventListener('submit', (e) => {
       e.preventDefault();
       handleLogin(
@@ -1399,7 +1554,6 @@
     document.getElementById('btn-logout').addEventListener('click', logout);
     document.getElementById('btn-about-system').addEventListener('click', () => openModal('modal-about'));
 
-    // Sidebar navigation
     document.querySelectorAll('.nav-item[data-view]').forEach((btn) => {
       btn.addEventListener('click', () => switchView(btn.getAttribute('data-view')));
     });
@@ -1413,7 +1567,6 @@
       switchView('pengajuan');
     });
 
-    // Mobile drawer
     document.getElementById('open-sidebar-btn').addEventListener('click', () => {
       document.getElementById('sidebar').classList.add('open');
       document.getElementById('sidebar-backdrop').classList.remove('hidden');
@@ -1421,7 +1574,6 @@
     document.getElementById('close-sidebar-btn').addEventListener('click', closeMobileSidebar);
     document.getElementById('sidebar-backdrop').addEventListener('click', closeMobileSidebar);
 
-    // Pengajuan Form
     document.getElementById('jenis-surat-select').addEventListener('change', () => renderDynamicFieldsAndChecklist());
     document.getElementById('nik-search-input').addEventListener('input', (e) => handleNikSearchInput(e.target.value));
     document.addEventListener('click', (e) => {
@@ -1437,12 +1589,11 @@
       savePengajuan('Menunggu Verifikasi Sekdes');
     });
 
-    // Search & filter in Antrean + Dashboard delegation
     document.getElementById('surat-search').addEventListener('input', renderSuratTable);
     document.getElementById('surat-filter-jenis').addEventListener('change', renderSuratTable);
     document.getElementById('surat-filter-status').addEventListener('change', renderSuratTable);
 
-    document.addEventListener('click', (e) => {
+    document.addEventListener('click', async (e) => {
       const detailBtn = e.target.closest('.btn-detail');
       if (detailBtn) openDetailModal(detailBtn.getAttribute('data-id'));
 
@@ -1458,23 +1609,26 @@
       const delPendudukBtn = e.target.closest('.btn-del-penduduk');
       if (delPendudukBtn) {
         const nik = delPendudukBtn.getAttribute('data-nik');
-        if (!confirm(`Hapus data penduduk dengan NIK ${nik}?`)) return;
-        state.penduduk = state.penduduk.filter((p) => p.nik !== nik);
-        saveStorage(STORAGE_KEYS.penduduk, state.penduduk);
-        renderAll();
-        showToast('Data penduduk dihapus.');
+        if (!confirm(`Hapus data penduduk dengan NIK ${nik} dari database?`)) return;
+        try {
+          const { error } = await sb.from('sipades_penduduk').delete().eq('nik', nik);
+          if (error) throw error;
+          await fetchAllData();
+          renderAll();
+          showToast('Data penduduk dihapus.');
+        } catch (err) {
+          showToast(`Gagal menghapus penduduk: ${err.message}`);
+        }
       }
 
       const closeBtn = e.target.closest('.modal-close');
       if (closeBtn) closeModal(closeBtn.getAttribute('data-close'));
     });
 
-    // Penduduk
     document.getElementById('penduduk-search').addEventListener('input', renderPendudukTable);
     document.getElementById('btn-add-penduduk').addEventListener('click', () => openPendudukModal(null));
     document.getElementById('penduduk-form').addEventListener('submit', savePendudukForm);
 
-    // Rekap controls
     document.querySelectorAll('.period-tab').forEach((tab) => {
       tab.addEventListener('click', () => {
         document.querySelectorAll('.period-tab').forEach((t) => t.classList.remove('active'));
@@ -1493,7 +1647,6 @@
     document.getElementById('btn-export-csv').addEventListener('click', exportRekapCSV);
     document.getElementById('btn-print-rekap').addEventListener('click', printRekap);
 
-    // Letter print
     document.getElementById('btn-print-letter').addEventListener('click', () => {
       document.body.classList.add('printing-letter');
       window.print();
@@ -1503,17 +1656,25 @@
       document.body.classList.remove('printing-letter', 'printing-rekap');
     });
 
-    // Config & reset demo
+    window.addEventListener('focus', () => {
+      if (state.currentUser) scheduleRealtimeRefresh();
+    });
+
     document.getElementById('desa-config-form').addEventListener('submit', saveConfigForm);
-    document.getElementById('btn-reset-demo-data').addEventListener('click', resetDemoData);
+    document.getElementById('btn-sync-db').addEventListener('click', async () => {
+      try {
+        await fetchAllData();
+        renderAll();
+        showToast('Data berhasil disinkronkan dari database Supabase.');
+      } catch (err) {
+        showToast(`Gagal sinkronisasi: ${err.message}`);
+      }
+    });
   }
 
   // ================= BOOTSTRAP =================
   document.addEventListener('DOMContentLoaded', () => {
-    initData();
     bindEvents();
-    if (state.currentUser) {
-      showApp();
-    }
+    bootstrapSession();
   });
 })();

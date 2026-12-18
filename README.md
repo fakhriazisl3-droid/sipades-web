@@ -1,6 +1,6 @@
 # SIPADES — Sistem Informasi Pelayanan Administrasi Desa Berbasis Web
 
-Aplikasi web layanan administrasi persuratan desa tertutup untuk aparat desa, dibangun tanpa framework server (HTML5, CSS3, JavaScript ES6 + `localStorage`) sehingga siap dijalankan lokal maupun di-deploy ke **GitHub Pages**.
+Aplikasi web layanan administrasi persuratan desa tertutup untuk aparat desa, dibangun tanpa framework server (HTML5, CSS3, JavaScript ES6) dengan database online **Supabase (PostgreSQL + Auth + Realtime)** sehingga siap dijalankan di **GitHub Pages** dan tersinkron di 3 browser/perangkat berbeda sekaligus.
 
 ## Fitur Utama
 1. **Portal Tertutup Aparat Desa & Alur Persetujuan 3 Peran Berjenjang**:

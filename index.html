@@ -31,8 +31,8 @@
 
       <form id="login-form" class="login-form">
         <div class="form-group">
-          <label for="login-username">Username / NIPD</label>
-          <input type="text" id="login-username" placeholder="Masukkan username aparat desa" required autocomplete="username" />
+          <label for="login-username">Username / Email Aparat Desa</label>
+          <input type="text" id="login-username" placeholder="operator / sekdes / kades" required autocomplete="username" />
         </div>
         <div class="form-group">
           <label for="login-password">Kata Sandi</label>
@@ -138,6 +138,7 @@
           </div>
         </div>
         <div class="topbar-right">
+          <span id="db-sync-pill" class="chip">Database Online</span>
           <span id="current-date-pill" class="date-pill"></span>
           <button id="btn-quick-new" class="btn btn-primary btn-sm hidden">+ Buat Pengajuan</button>
         </div>
@@ -427,7 +428,7 @@
                 <h3>Pengaturan Identitas &amp; Kop Surat Desa</h3>
                 <p class="muted">Data ini digunakan pada header surat elektronik, nomor surat otomatis, dan cetak rekap.</p>
               </div>
-              <button type="button" id="btn-reset-demo-data" class="btn btn-outline-danger btn-sm">Reset Data Demo</button>
+              <button type="button" id="btn-sync-db" class="btn btn-secondary btn-sm">↻ Sinkronkan Database</button>
             </div>
             <form id="desa-config-form" class="form-stack">
               <div class="form-grid-2">
@@ -600,7 +601,7 @@
       </div>
       <div class="modal-body">
         <div class="about-box">
-          <p><strong>SIPADES</strong> adalah prototipe aplikasi web pelayanan administrasi surat desa yang dibangun tanpa framework server (HTML5, CSS3, JavaScript ES6 + <code>localStorage</code>) dan bersifat tertutup untuk aparat desa.</p>
+          <p><strong>SIPADES</strong> adalah prototipe aplikasi web pelayanan administrasi surat desa tanpa framework server (HTML5, CSS3, JavaScript ES6) yang terhubung ke database cloud <strong>Supabase (PostgreSQL + Auth + Realtime)</strong> dan bersifat tertutup untuk aparat desa.</p>
           <ul class="feature-list">
             <li><strong>Alur Persetujuan 3 Peran Berjenjang:</strong> Operator (Input &amp; Cek Berkas) → Sekretaris Desa (Verifikasi Berkas) → Kepala Desa (Persetujuan Akhir).</li>
             <li><strong>6 Jenis Surat Layanan:</strong> Surat Pengantar KTP, SK Domisili, SKTM, SK Usaha, Surat Pengantar SKCK, dan Surat Keterangan Kelahiran.</li>
@@ -622,6 +623,7 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.102.0/dist/umd/supabase.min.js"></script>
   <script src="data.js"></script>
   <script src="app.js"></script>
 </body>
