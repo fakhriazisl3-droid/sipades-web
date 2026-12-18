@@ -246,7 +246,10 @@
       showApp();
       showToast(`Selamat datang, ${state.currentUser.nama} (${state.currentUser.roleLabel})`);
     } catch (err) {
-      errorEl.textContent = err && err.message ? err.message : 'Login gagal. Periksa username/email dan kata sandi.';
+      const msg = err && err.message ? err.message : '';
+      errorEl.textContent = msg.toLowerCase().includes('invalid login credentials')
+        ? 'Username/email atau kata sandi salah. Gunakan username: operator, sekdes, atau kades.'
+        : (msg || 'Login gagal. Periksa username/email dan kata sandi.');
       errorEl.classList.remove('hidden');
     }
   }
@@ -260,6 +263,15 @@
     document.getElementById('app-shell').classList.add('hidden');
     document.getElementById('login-screen').classList.remove('hidden');
     document.getElementById('login-form').reset();
+    const pwdInput = document.getElementById('login-password');
+    const toggleBtn = document.getElementById('toggle-password-btn');
+    if (pwdInput) pwdInput.type = 'password';
+    if (toggleBtn) {
+      toggleBtn.setAttribute('aria-pressed', 'false');
+      toggleBtn.setAttribute('aria-label', 'Tampilkan kata sandi');
+      toggleBtn.querySelector('.icon-eye-open').classList.remove('hidden');
+      toggleBtn.querySelector('.icon-eye-closed').classList.add('hidden');
+    }
   }
 
   async function bootstrapSession() {
@@ -1537,6 +1549,19 @@
 
   // ================= EVENT WIRING =================
   function bindEvents() {
+    const togglePasswordBtn = document.getElementById('toggle-password-btn');
+    const loginPasswordInput = document.getElementById('login-password');
+    if (togglePasswordBtn && loginPasswordInput) {
+      togglePasswordBtn.addEventListener('click', () => {
+        const isHidden = loginPasswordInput.type === 'password';
+        loginPasswordInput.type = isHidden ? 'text' : 'password';
+        togglePasswordBtn.setAttribute('aria-pressed', String(isHidden));
+        togglePasswordBtn.setAttribute('aria-label', isHidden ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi');
+        togglePasswordBtn.querySelector('.icon-eye-open').classList.toggle('hidden', isHidden);
+        togglePasswordBtn.querySelector('.icon-eye-closed').classList.toggle('hidden', !isHidden);
+      });
+    }
+
     document.getElementById('login-form').addEventListener('submit', (e) => {
       e.preventDefault();
       handleLogin(

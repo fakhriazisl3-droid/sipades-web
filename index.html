@@ -36,7 +36,20 @@
         </div>
         <div class="form-group">
           <label for="login-password">Kata Sandi</label>
-          <input type="password" id="login-password" placeholder="Masukkan kata sandi" required autocomplete="current-password" />
+          <div class="password-input-wrap">
+            <input type="password" id="login-password" placeholder="Masukkan kata sandi" required autocomplete="current-password" />
+            <button type="button" id="toggle-password-btn" class="password-toggle-btn" aria-label="Tampilkan kata sandi" aria-pressed="false" title="Tampilkan / sembunyikan kata sandi">
+              <svg class="icon-eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+              <svg class="icon-eye-closed hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a18.53 18.53 0 0 1-2.67 3.74" />
+                <path d="M6.61 6.61A13.52 13.52 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
+                <line x1="2" y1="2" x2="22" y2="22" />
+              </svg>
+            </button>
+          </div>
         </div>
         <div id="login-error" class="alert-error hidden" role="alert"></div>
         <button type="submit" class="btn btn-primary btn-block">Masuk ke Sistem</button>
